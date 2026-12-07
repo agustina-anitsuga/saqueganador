@@ -1,0 +1,74 @@
+# ONE-SHOT: used only by infra/migration/03-import-user-pool.sh to create the
+# `saqueganador` stack by IMPORTING the existing user pool + web client
+# (CloudFormation import can't create resources in the same operation, and is
+# done on a plain template, without the SAM transform). After that, the stack
+# is managed with `sam deploy` + template.yaml. Generated from template.yaml —
+# keep the two in sync if you ever need to rerun this.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Saqueganador — import of the Cognito user pool from Amplify Gen 1
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: saqueganadorb39e68f3_userpool_b39e68f3-main
+      DeletionProtection: ACTIVE
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      MfaConfiguration: "OFF"
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireNumbers: false
+          RequireSymbols: false
+          RequireUppercase: false
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: email
+          Mutable: true
+          Required: true
+        - Name: preferred_username
+          Mutable: true
+          Required: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+          - Name: verified_phone_number
+            Priority: 2
+      EmailVerificationSubject: Your verification code
+      EmailVerificationMessage: "Your verification code is {####}"
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Your verification code
+        EmailMessage: "Your verification code is {####}"
+      # Must be listed here: on every update CloudFormation sends the full
+      # config, so leaving it out would DETACH the trigger. The function
+      # itself (and its invoke permission for Cognito) live outside this
+      # stack, deployed by lambdas/deploy.sh.
+      LambdaConfig:
+        PostConfirmation: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:saqueganador-auth-bridge"
+
+  # IMPORTED (g8cdtkkv398vqfq69lpsctssb). Used by website and mobile.
+  # ExplicitAuthFlows is deliberately left unset: the client was created
+  # with Cognito's legacy defaults (SRP + custom + refresh), which is what
+  # the apps rely on.
+  UserPoolClientWeb:
+    Type: AWS::Cognito::UserPoolClient
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: saquegb39e68f3_app_clientWeb
+      GenerateSecret: false
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        RefreshToken: days
+      EnableTokenRevocation: true

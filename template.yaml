@@ -1,0 +1,265 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Saqueganador — Cognito user pool + website hosting (S3 + CloudFront +
+  Route 53). Replaces the Amplify Gen 1 backend and Amplify Hosting app; see
+  documentation/AMPLIFY_TO_SAM_MIGRATION.md for how this stack was created
+  (the user pool was IMPORTED, not created — it holds the real users).
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: saqueganador.com.ar
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Default: Z06815942KTL7VEDS8B0E
+  EnableCustomDomain:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >-
+      "false" only during the one-time cutover from Amplify Hosting: a
+      CloudFront alias can live on only one distribution, so the new
+      distribution is first deployed without aliases/DNS (testable on its
+      *.cloudfront.net domain) while Amplify still serves the site.
+
+Conditions:
+  CustomDomainOn: !Equals [!Ref EnableCustomDomain, "true"]
+
+Resources:
+  # ───────────────────────── Cognito ─────────────────────────
+  # IMPORTED from the old Amplify stack (us-east-1_1zv8qzlMB). Never let
+  # CloudFormation replace or delete it: that would wipe every user and
+  # password. Changing UserPoolName, Schema or UsernameAttributes forces a
+  # REPLACEMENT — don't touch those. DeletionProtection is an extra guard.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: saqueganadorb39e68f3_userpool_b39e68f3-main
+      DeletionProtection: ACTIVE
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      MfaConfiguration: "OFF"
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireNumbers: false
+          RequireSymbols: false
+          RequireUppercase: false
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: email
+          Mutable: true
+          Required: true
+        - Name: preferred_username
+          Mutable: true
+          Required: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+          - Name: verified_phone_number
+            Priority: 2
+      EmailVerificationSubject: Your verification code
+      EmailVerificationMessage: "Your verification code is {####}"
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Your verification code
+        EmailMessage: "Your verification code is {####}"
+      # Must be listed here: on every update CloudFormation sends the full
+      # config, so leaving it out would DETACH the trigger. The function
+      # itself (and its invoke permission for Cognito) live outside this
+      # stack, deployed by lambdas/deploy.sh.
+      LambdaConfig:
+        PostConfirmation: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:saqueganador-auth-bridge"
+
+  # IMPORTED (g8cdtkkv398vqfq69lpsctssb). Used by website and mobile.
+  # ExplicitAuthFlows is deliberately left unset: the client was created
+  # with Cognito's legacy defaults (SRP + custom + refresh), which is what
+  # the apps rely on.
+  UserPoolClientWeb:
+    Type: AWS::Cognito::UserPoolClient
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: saquegb39e68f3_app_clientWeb
+      GenerateSecret: false
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        RefreshToken: days
+      EnableTokenRevocation: true
+
+  # ───────────────────────── Website hosting ─────────────────────────
+  # CloudFront requires the certificate in us-east-1, which is where this
+  # stack lives. DNS validation against the hosted zone.
+  WebsiteCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames: [!Sub "www.${DomainName}"]
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+        - DomainName: !Sub "www.${DomainName}"
+          HostedZoneId: !Ref HostedZoneId
+
+  WebsiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "saqueganador-website-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  WebsiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: saqueganador-website-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebsiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebsiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${WebsiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebsiteDistribution}"
+
+  # Replaces the Amplify Hosting rewrite rules:
+  #  - https://saqueganador.com.ar -> https://www.saqueganador.com.ar (302)
+  #  - any path without a file extension -> /index.html (Angular router)
+  WebsiteRouterFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: saqueganador-website-router
+      AutoPublish: true
+      FunctionConfig:
+        Comment: "apex->www redirect + SPA fallback"
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        function handler(event) {
+          var request = event.request;
+          var host = request.headers.host && request.headers.host.value;
+          if (host === '${DomainName}') {
+            return {
+              statusCode: 302,
+              statusDescription: 'Found',
+              headers: { location: { value: 'https://www.${DomainName}' + request.uri } }
+            };
+          }
+          var uri = request.uri;
+          var lastSegment = uri.substring(uri.lastIndexOf('/') + 1);
+          if (lastSegment.indexOf('.') === -1) {
+            request.uri = '/index.html';
+          }
+          return request;
+        }
+
+  WebsiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        Aliases: !If
+          - CustomDomainOn
+          - [!Ref DomainName, !Sub "www.${DomainName}"]
+          - !Ref AWS::NoValue
+        ViewerCertificate: !If
+          - CustomDomainOn
+          - AcmCertificateArn: !Ref WebsiteCertificate
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: website
+            DomainName: !GetAtt WebsiteBucket.RegionalDomainName
+            S3OriginConfig: {}
+            OriginAccessControlId: !GetAtt WebsiteOriginAccessControl.Id
+        DefaultCacheBehavior:
+          TargetOriginId: website
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          # Managed "CachingOptimized". index.html is uploaded with
+          # Cache-Control: no-cache by website/deploy.sh, so a new deploy is
+          # picked up immediately; the hashed bundles cache for long.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt WebsiteRouterFunction.FunctionMetadata.FunctionARN
+        # Safety net: a bucket behind OAC (no s3:ListBucket) answers 403, not
+        # 404, for a missing key — show the app instead of S3's XML error.
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+  WebsiteApexRecord:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: CustomDomainOn
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !Ref DomainName
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt WebsiteDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2 # fixed id for every CloudFront alias
+        - Name: !Ref DomainName
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt WebsiteDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "www.${DomainName}"
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt WebsiteDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "www.${DomainName}"
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt WebsiteDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+
+Outputs:
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClientWeb
+  WebsiteBucketName:
+    Value: !Ref WebsiteBucket
+  WebsiteDistributionId:
+    Value: !Ref WebsiteDistribution
+  WebsiteCloudFrontDomain:
+    Value: !GetAtt WebsiteDistribution.DomainName

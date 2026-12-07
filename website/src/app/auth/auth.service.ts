@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { AuthenticatorService } from '@aws-amplify/ui-angular'
 
 import { Amplify, Auth } from 'aws-amplify';
-import awsconfig from '../../aws-exports.js';
+import awsconfig from '../../aws-config';
 Amplify.configure(awsconfig);
 
 @Injectable({ providedIn: 'root' })

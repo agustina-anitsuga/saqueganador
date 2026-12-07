@@ -44,8 +44,8 @@ cd lambdas
 `--dry` is the way to verify a change compiles and all imports resolve without
 touching AWS. esbuild fails the build if any imported name is missing.
 
-11 of the 21 functions currently use `shared/` and go through this script. The
-rest (the Cognito auth-challenge triggers, `list-players`, `list-users`,
+11 of the 17 functions currently use `shared/` and go through this script. The
+rest (`list-players`, `list-users`,
 `list-tournaments`, `ranking`, `race`, `auth-bridge`, `new-tournament`) are
 standalone and can still be deployed by zipping their own files.
 
