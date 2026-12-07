@@ -1,12 +1,14 @@
 
 import { getMatch, saveMatch } from '../shared/repository.mjs';
 
-export const handler = async (event, context, callback) => {
+export const handler = async (event) => {
     
     console.log('Triggered calculation of points to award.');
     let successfull = 0;
     
-    event.Records.forEach( async (record) => {
+    // for...of (not forEach) so every record is awaited before the handler
+    // returns: async handlers end the invocation as soon as they resolve.
+    for (const record of event.Records) {
         console.log('Stream record: ', JSON.stringify(record, null, 2));
         try {
           if (record.eventName == 'INSERT' || record.eventName == 'MODIFY' ) {
@@ -32,10 +34,10 @@ export const handler = async (event, context, callback) => {
         } catch (err) {
             console.log(err);
         }
-    });
+    }
     
     console.log('Finished calculation of points to award.');
-    callback(null, `Successfully processed ${successfull} / ${event.Records.length} records.`);
+    return `Successfully processed ${successfull} / ${event.Records.length} records.`;
 };   
 
 

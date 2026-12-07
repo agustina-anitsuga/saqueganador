@@ -1,7 +1,7 @@
 # SaqueGanador Lambda functions
 
 Backend AWS Lambda functions (account `687400810619`, region `us-east-1`,
-runtime `nodejs22.x`). Each `saqueganador-*/` directory is one function; its
+runtime `nodejs24.x`). Each `saqueganador-*/` directory is one function; its
 entry point is `index.mjs` (handler `index.handler`).
 
 ## Shared code

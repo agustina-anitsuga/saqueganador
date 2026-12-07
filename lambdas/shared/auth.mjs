@@ -3,7 +3,7 @@
 // These functions are reachable by anyone on the internet, so the handler itself
 // must authenticate the caller. We verify the RS256 signature of a Cognito access
 // or id token against the User Pool's published JWKS, with no external npm
-// dependency (uses node:crypto, available on the nodejs22.x runtime).
+// dependency (uses node:crypto, available on the nodejs24.x runtime).
 //
 // Required environment variable: USER_POOL_ID (e.g. us-east-1_1zv8qzlMB).
 // Optional: APP_CLIENT_ID to also pin the token's audience/client_id.

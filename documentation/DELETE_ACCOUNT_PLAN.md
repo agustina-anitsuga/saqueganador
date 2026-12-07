@@ -112,7 +112,7 @@ a sí mismo, igual que el resto de los endpoints autenticados.
 ### 3. Infraestructura (fuera del repo, manual)
 
 - Crear la función Lambda `saqueganador-delete-account` en AWS (runtime
-  `nodejs22.x`), igual que las demás.
+  `nodejs24.x`), igual que las demás.
 - Function URL con `AuthType: NONE` (la auth la hace el propio handler vía
   `requireToken`, mismo patrón que el resto).
 - Variable de entorno `USER_POOL_ID` (y `APP_CLIENT_ID` si se usa en otros

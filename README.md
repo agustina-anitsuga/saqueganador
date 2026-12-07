@@ -14,7 +14,7 @@ Monorepo con cuatro partes independientes:
 | --- | --- | --- |
 | [`website/`](website) | Aplicación web (donde se juega) | Angular 15, AWS Amplify / Cognito |
 | [`mobile/`](mobile) | App mobile (iOS/Android) | Expo / React Native |
-| [`lambdas/`](lambdas) | Backend: una función Lambda por caso de uso (listar torneos, guardar equipo, actualizar ranking, etc.), expuestas como Function URLs y con DynamoDB como base de datos | Node.js (`nodejs22.x`), AWS Lambda, DynamoDB, Cognito |
+| [`lambdas/`](lambdas) | Backend: una función Lambda por caso de uso (listar torneos, guardar equipo, actualizar ranking, etc.), expuestas como Function URLs y con DynamoDB como base de datos | Node.js (`nodejs24.x`), AWS Lambda, DynamoDB, Cognito |
 | [`scraper/`](scraper) | Scraper que trae rankings y datos de jugadores de ATP/WTA (vía ESPN) para alimentar el juego | Java / Maven |
 
 Documentación adicional del proyecto (decisiones de arquitectura, patrones

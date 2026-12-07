@@ -10,7 +10,7 @@
 #   ./deploy.sh --dry <function-dir> ...              # bundle only, no upload
 #
 # The AWS SDK (@aws-sdk/*) and Node built-ins stay external — they are provided
-# by the nodejs22.x runtime, so we must not bundle them.
+# by the nodejs24.x runtime, so we must not bundle them.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -33,7 +33,7 @@ for FN in "$@"; do
   rm -rf "$BUILD"; mkdir -p "$BUILD"
 
   $ESBUILD "$FN/index.mjs" \
-    --bundle --platform=node --target=node22 --format=esm \
+    --bundle --platform=node --target=node24 --format=esm \
     --external:@aws-sdk/* \
     --outfile="$BUILD/index.mjs"
 
